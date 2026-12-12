@@ -1,0 +1,79 @@
+from pathlib import Path
+import json
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+
+DEPT_NAME = "Кафедра зоологии позвоночных и экологии"
+
+# Точные ФИО сотрудников кафедры из списка (просп. Ленина, 36, главный корпус, ауд. 126)
+DEPT_STAFF = [
+    "Большакова Наталия Павловна",
+    "Гостюхина Алена Анатольевна",
+    "Ефимов Вадим Михайлович",
+    "Ибрагимова Марина Константиновна",
+    "Коробицын Игорь Геннадьевич",
+    "Кохонов Евгений Владимирович",
+    "Кравченко Лариса Борисовна",
+    "Куранов Борис Дмитриевич",
+    "Куранова Валентина Николаевна",
+    "Сваровская Мария Геннадьевна",
+    "Ярцев Вадим Вадимович",
+]
+
+
+def normalize_fio(fio):
+    return " ".join(fio.strip().lower().replace("ё", "е").split())
+
+
+def build_dept_teachers(all_teachers_path=None, output_path=None):
+    if all_teachers_path is None:
+        all_teachers_path = DATA_DIR / "all_teachers.json"
+    if output_path is None:
+        output_path = DATA_DIR / "dept_teachers.json"
+    with open(all_teachers_path, "r", encoding="utf-8") as f:
+        all_teachers = json.load(f)
+
+    # Индекс по нормализованному полному ФИО из базы ТГУ
+    normalized_db = {}
+    for full_name, t_id in all_teachers.items():
+        normalized_db[normalize_fio(full_name)] = (full_name.strip(), t_id)
+
+    dept_teachers = {}
+    missing = []
+
+    for staff_fio in DEPT_STAFF:
+        norm_target = normalize_fio(staff_fio)
+        if norm_target in normalized_db:
+            orig_name, t_id = normalized_db[norm_target]
+            dept_teachers[orig_name] = t_id
+        else:
+            # На случай если в базе ТГУ записано без отчества (например, "Генрих Марк")
+            parts = norm_target.split()
+            short_target = " ".join(parts[:2]) if len(parts) >= 2 else norm_target
+            found_partial = None
+            for norm_db_name, (orig_name, t_id) in normalized_db.items():
+                if norm_db_name == short_target:
+                    found_partial = (orig_name, t_id)
+                    break
+            if found_partial:
+                dept_teachers[found_partial[0]] = found_partial[1]
+            else:
+                missing.append(staff_fio)
+
+    dept_teachers = dict(sorted(dept_teachers.items(), key=lambda x: x[0]))
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(dept_teachers, f, ensure_ascii=False, indent=4)
+
+    print(f"{DEPT_NAME}: сохранено {len(dept_teachers)} записей в {output_path}")
+    for name, tid in dept_teachers.items():
+        print(f"  - {name}: {tid}")
+
+    if missing:
+        print("\nНе найдено точного совпадения в all_teachers.json:")
+        for fio in missing:
+            print(f"  - {fio}")
+
+
+if __name__ == "__main__":
+    build_dept_teachers()
